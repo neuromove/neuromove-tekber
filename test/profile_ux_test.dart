@@ -1,19 +1,22 @@
-import 'dart:async';
-
-import 'package:file_picker/file_picker.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neuromove/app/app.dart';
 import 'package:neuromove/app/router.dart';
 import 'package:neuromove/app/theme/app_theme.dart';
+import 'package:neuromove/features/profile/activity_insight_card.dart';
+import 'package:neuromove/features/home/home_screen.dart';
 import 'package:neuromove/features/profile/elderly_health_profile_screen.dart';
 import 'package:neuromove/features/profile/patient_profile_screen.dart';
 import 'package:neuromove/features/profile/draft_saved_screen.dart';
 import 'package:neuromove/features/assessment/risk_assessment_screen.dart';
 import 'package:neuromove/features/assessment/medical_referral_screen.dart';
 import 'package:neuromove/shared/models/models.dart';
+import 'package:neuromove/shared/services/activity_insight_service.dart';
 import 'package:neuromove/shared/state/app_state.dart';
 
 void main() {
@@ -29,8 +32,9 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.light,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
           home: screen,
@@ -52,8 +56,11 @@ void main() {
       await tester.tap(find.text('Lanjut Klasifikasi Risiko'));
       await tester.pumpAndSettle();
       expect(find.text('Nama lengkap wajib diisi'), findsOneWidget);
-      expect(find.text('Isi angka positif dalam mmHg'), findsNWidgets(2));
-      expect(find.text('Masukkan skor antara 0 dan 30'), findsOneWidget);
+      expect(find.text('Isi usia lebih dari 0'), findsOneWidget);
+      expect(find.text('Pilih jenis kelamin'), findsOneWidget);
+      expect(find.text('Isi tinggi badan positif (cm)'), findsOneWidget);
+      expect(find.text('Isi berat badan positif (kg)'), findsOneWidget);
+      expect(find.text('Pilih Ya atau Tidak'), findsNWidgets(8));
       expect(
         tester.getRect(find.byKey(const ValueKey('profile-name'))).top,
         lessThan(300),
@@ -64,11 +71,19 @@ void main() {
   );
 
   testWidgets(
-    'radio choices are exclusive while disease and condition checkboxes combine',
+    'profile form includes optional clinical fields, keeps radio exclusive, and computes BMI automatically',
     (tester) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       await show(tester, container, const ElderlyHealthProfileScreen());
+
+      expect(find.textContaining('MMSE'), findsOneWidget);
+      expect(find.textContaining('GDS'), findsOneWidget);
+      expect(find.textContaining('Sistolik'), findsOneWidget);
+      expect(find.textContaining('Diastolik'), findsOneWidget);
+      expect(find.textContaining('Tempat Lahir'), findsNothing);
+      expect(find.textContaining('Tanggal Lahir'), findsNothing);
+
       Future<void> choose(String label) async {
         await tester.ensureVisible(find.text(label));
         await tester.tap(find.text(label));
@@ -80,32 +95,23 @@ void main() {
       final groups = tester
           .widgetList<RadioGroup<String>>(find.byType(RadioGroup<String>))
           .toList();
+      expect(groups.length, 1);
       expect(groups.first.groupValue, 'P');
-      await choose('Hipertensi');
-      await choose('Stroke');
-      final checks = tester
-          .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
-          .toList();
-      expect(checks[0].value, isTrue);
-      expect(checks[2].value, isTrue);
-      await choose('Mandiri');
-      await choose('Didampingi');
-      expect(
-        tester
-            .widgetList<RadioGroup<String>>(find.byType(RadioGroup<String>))
-            .last
-            .groupValue,
-        'Didampingi',
+
+      await tester.enterText(
+        find.byKey(const ValueKey('profile-height')),
+        '160',
       );
-      await choose('Jatuh 2 kali atau lebih dalam setahun');
-      await choose('Riwayat operasi atau patah tulang <3 Bulan');
-      expect(
-        tester
-            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
-            .skip(4)
-            .every((tile) => tile.value == true),
-        isTrue,
+      await tester.enterText(
+        find.byKey(const ValueKey('profile-weight')),
+        '64',
       );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('profile-bmi'))).data,
+        '25.00',
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -216,46 +222,117 @@ void main() {
             .onPressed,
         isNull,
       );
+      await tester.ensureVisible(find.text('Lanjut ke Beranda'));
+      await tester.tap(find.text('Lanjut ke Beranda'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
       appRouter.go('/');
       await tester.pumpAndSettle();
     },
   );
 
-  testWidgets('file selection handles selection, cancellation and failure', (
-    tester,
-  ) async {
-    final picker = _TestFilePicker();
-    FilePicker.platform = picker;
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    await show(tester, container, const ElderlyHealthProfileScreen());
-    await tester.ensureVisible(find.text('Upload Tes MMSE'));
-    await tester.tap(find.text('Upload Tes MMSE'));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(picker.calls, 1);
-    const name = 'hasil-asesmen-MMSE-nama-file-panjang-dari-perangkat.pdf';
-    picker.result.complete(
-      FilePickerResult([PlatformFile(name: name, size: 120)]),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text(name), findsOneWidget);
-    picker.result = Completer<FilePickerResult?>();
-    await tester.ensureVisible(find.text(name));
-    await tester.tap(find.text(name));
-    await tester.pump();
-    picker.result.complete(null);
-    await tester.pumpAndSettle();
-    expect(find.text(name), findsOneWidget);
-    picker.result = Completer<FilePickerResult?>();
-    await tester.tap(find.text(name));
-    await tester.pump();
-    picker.result.completeError(StateError('picker unavailable'));
-    await tester.pumpAndSettle();
-    expect(find.text('File belum bisa dipilih. Coba lagi.'), findsOneWidget);
-    expect(picker.calls, 3);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'complete 19 ML features save profile, run ML prediction, and display result on assessment screen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(402, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Map<String, dynamic>? sentFeatures;
+      final container = ProviderContainer(
+        overrides: [
+          activityInsightServiceProvider.overrideWithValue(
+            ActivityInsightService(
+              MockClient((request) async {
+                expect(request.headers.containsKey('authorization'), isFalse);
+                sentFeatures =
+                    (jsonDecode(request.body)
+                            as Map<String, dynamic>)['features']
+                        as Map<String, dynamic>;
+                return http.Response(
+                  '{"prediction":"Low","target":"Physical_Activity_Level"}',
+                  200,
+                );
+              }),
+              endpoint: Uri.parse('https://ml.example.test/predict'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Seed stale legacy referral flags to verify the 19-feature form clears them.
+      await container
+          .read(appStateProvider.notifier)
+          .setProfile(
+            const ElderlyProfile(
+              name: 'Sari Lama',
+              gds: 11,
+              specialConditions: {'Jatuh 2 kali atau lebih dalam setahun'},
+            ),
+          );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const NeuroMoveApp(),
+        ),
+      );
+      appRouter.go('/profile');
+      await tester.pumpAndSettle();
+
+      Future<void> enter(String id, String value) async {
+        final finder = find.byKey(ValueKey('profile-$id'));
+        await tester.ensureVisible(finder);
+        await tester.enterText(finder, value);
+      }
+
+      await enter('name', 'Sari Uji ML');
+      await enter('age', '64.1');
+      await tester.ensureVisible(find.text('Perempuan'));
+      await tester.tap(find.text('Perempuan'));
+      await tester.pumpAndSettle();
+      await enter('height', '156.7');
+      await enter('weight', '68');
+      await enter('mmse', '');
+      await enter('gds', '');
+      await enter('systolic', '');
+      await enter('diastolic', '');
+      await enter('activity-Exercise_Frequency_Weekly', '0');
+      await enter('activity-Walking_Speed_ms', '0.78');
+      await enter('activity-ADL_Score', '45');
+      await enter('activity-IADL_Score', '2');
+      await enter('activity-Muscle_Tone', '3');
+      await enter('activity-Coordination', '4');
+
+      for (final key in binaryActivityInputs) {
+        final dropdown = find.byKey(ValueKey('activity-$key'));
+        await tester.ensureVisible(dropdown);
+        await tester.tap(dropdown);
+        await tester.pumpAndSettle();
+        final choice = key == 'Diabetes' ? 'Ya' : 'Tidak';
+        await tester.tap(find.text(choice).last);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.ensureVisible(find.text('Lanjut Klasifikasi Risiko'));
+      await tester.tap(find.text('Lanjut Klasifikasi Risiko'));
+      await tester.pumpAndSettle();
+
+      expect(sentFeatures, isNotNull);
+      expect(sentFeatures!.length, 19);
+      expect(sentFeatures!['Age'], 64.1);
+      expect(sentFeatures!['Sex'], 'Female');
+      expect(sentFeatures!['Diabetes'], 1);
+      expect(sentFeatures!['Hypertension'], 0);
+      expect(find.byType(RiskAssessmentScreen), findsOneWidget);
+      expect(find.byType(ActivityInsightCard), findsOneWidget);
+      expect(find.text('Aktivitas Rendah'), findsOneWidget);
+      expect(find.text('Lanjut ke Beranda'), findsOneWidget);
+      expect(container.read(appStateProvider).assessment.score, 3);
+      expect(tester.takeException(), isNull);
+      appRouter.go('/');
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'profile and assessment screens handle large text and landscape',
@@ -301,27 +378,4 @@ void main() {
       }
     },
   );
-}
-
-class _TestFilePicker extends FilePicker {
-  var result = Completer<FilePickerResult?>();
-  int calls = 0;
-  @override
-  Future<FilePickerResult?> pickFiles({
-    String? dialogTitle,
-    String? initialDirectory,
-    FileType type = FileType.any,
-    List<String>? allowedExtensions,
-    Function(FilePickerStatus)? onFileLoading,
-    bool allowCompression = false,
-    int compressionQuality = 0,
-    bool allowMultiple = false,
-    bool withData = false,
-    bool withReadStream = false,
-    bool lockParentWindow = false,
-    bool readSequential = false,
-  }) {
-    calls++;
-    return result.future;
-  }
 }

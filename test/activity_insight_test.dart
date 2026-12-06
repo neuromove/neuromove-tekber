@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,13 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:neuromove/app/app.dart';
+import 'package:neuromove/app/router.dart';
 import 'package:neuromove/app/theme/app_theme.dart';
 import 'package:neuromove/features/profile/activity_insight_screen.dart';
 import 'package:neuromove/features/home/home_screen.dart';
+import 'package:neuromove/features/assessment/medical_referral_screen.dart';
 import 'package:neuromove/shared/models/models.dart';
 import 'package:neuromove/shared/services/activity_insight_service.dart';
 import 'package:neuromove/shared/state/app_state.dart';
 import 'package:neuromove/shared/state/cloud_account.dart';
+
+final testMlEndpoint = Uri.parse('https://ml.example.test/predict');
 
 Map<String, String> completeInputs() => {
   for (final key in activityInputLabels.keys)
@@ -54,7 +58,7 @@ void main() {
     'API sends exactly the 19 training features without identifying fields',
     () async {
       final client = MockClient((request) async {
-        expect(request.url, ActivityInsightService.endpoint);
+        expect(request.url, testMlEndpoint);
         expect(request.headers.containsKey('authorization'), isFalse);
         final body = jsonDecode(request.body) as Map;
         expect(body.keys, ['features']);
@@ -91,10 +95,27 @@ void main() {
           200,
         );
       });
-      final result = await ActivityInsightService(client)
-          .predict(testProfile());
+      final result = await ActivityInsightService(
+        client,
+        endpoint: testMlEndpoint,
+      ).predict(testProfile());
       expect(result.level, 'high');
       expect(result.label, 'Tinggi');
+    },
+  );
+
+  test(
+    'predict throws FormatException when ML_API_URL is not configured',
+    () async {
+      var requests = 0;
+      final service = ActivityInsightService(
+        MockClient((_) async {
+          requests++;
+          return http.Response('{}', 500);
+        }),
+      );
+      await expectLater(service.predict(testProfile()), throwsFormatException);
+      expect(requests, 0);
     },
   );
 
@@ -105,6 +126,7 @@ void main() {
         requests++;
         return http.Response('{}', 500);
       }),
+      endpoint: testMlEndpoint,
     );
     final profile = testProfile();
     for (final invalid in [
@@ -153,137 +175,149 @@ void main() {
         http.Response('private server diagnostic', 503),
       ]) {
         await expectLater(
-          ActivityInsightService(MockClient((_) async => response))
-              .predict(testProfile()),
+          ActivityInsightService(
+            MockClient((_) async => response),
+            endpoint: testMlEndpoint,
+          ).predict(testProfile()),
           throwsA(anything),
         );
       }
       await expectLater(
         ActivityInsightService(
           MockClient((_) async => throw TimeoutException('offline')),
+          endpoint: testMlEndpoint,
         ).predict(testProfile()),
         throwsA(isA<TimeoutException>()),
       );
     },
   );
 
-  test('insight persists per account and never changes edited schedule, approval or progress', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    ProviderContainer account(String id) => ProviderContainer(
-      overrides: [
-        preferencesProvider.overrideWithValue(prefs),
-        accountIdProvider.overrideWithValue(id),
-      ],
-    );
-    final alice = account('alice');
-    addTearDown(alice.dispose);
-    final controller = alice.read(appStateProvider.notifier);
-    await controller.setProfile(testProfile());
-    final activityId = alice
-        .read(appStateProvider)
-        .schedule
-        .activities
-        .first
-        .id;
-    await controller.replaceScheduleActivity(activityId, 'relaxation');
-    await controller.approveSchedule();
-    await controller.toggleExercise(
-      alice.read(appStateProvider).schedule.activities.first.id,
-    );
-    final before = alice.read(appStateProvider);
-    final profile = await controller.saveActivityInputs({
-      ...completeInputs(),
-      'Exercise_Frequency_Weekly': '2',
-    });
-    for (final level in ['low', 'moderate', 'high']) {
-      expect(
-        await controller.setActivityInsight(
-          ActivityInsight(level: level, generatedAt: DateTime(2026, 10, 20)),
-          profile,
-        ),
-        isTrue,
-      );
-      expect(
-        alice.read(appStateProvider).schedule.toJson(),
-        before.schedule.toJson(),
-      );
-      expect(
-        alice.read(appStateProvider).scheduleApproved,
-        before.scheduleApproved,
-      );
-      expect(
-        alice.read(appStateProvider).progressHistory,
-        before.progressHistory,
-      );
-      expect(alice.read(appStateProvider).assessment, before.assessment);
-    }
-    final bob = account('bob');
-    addTearDown(bob.dispose);
-    expect(bob.read(appStateProvider).activityInsight, isNull);
-    expect(bob.read(appStateProvider).profile.activityInputs, isEmpty);
-    final restored = account('alice');
-    addTearDown(restored.dispose);
-    expect(restored.read(appStateProvider).activityInsight?.level, 'high');
-    expect(
-      restored
-          .read(appStateProvider)
-          .profile
-          .activityInputs['Exercise_Frequency_Weekly'],
-      '2',
-    );
-    expect(
-      restored.read(appStateProvider).schedule.toJson(),
-      before.schedule.toJson(),
-    );
-    expect(prefs.getString('activity_insight_v1'), isNull);
-    await controller.setProfile(profile.copyWith(gds: 11));
-    expect(
-      await controller.setActivityInsight(
-        ActivityInsight(level: 'high', generatedAt: DateTime.now()),
-        profile,
-      ),
-      isFalse,
-    );
-    expect(alice.read(appStateProvider).activityInsight, isNull);
-    expect(alice.read(appStateProvider).schedule.activities, isEmpty);
-  });
-
-  test('corrupt and mismatched stored insights do not prevent startup or alter rules', () async {
-    final profile = testProfile();
-    for (final raw in [
-      'broken json',
-      jsonEncode({
-        'profileFingerprint': jsonEncode(profile.toJson()),
-        'level': 'unknown',
-      }),
-      jsonEncode({
-        'profileFingerprint': jsonEncode(profile.toJson()),
-        'level': 'high',
-        'generatedAt': 12,
-      }),
-      jsonEncode({
-        'profileFingerprint': 'old profile',
-        'level': 'high',
-        'generatedAt': '2026-10-20',
-      }),
-    ]) {
-      SharedPreferences.setMockInitialValues({
-        'profile_v1': jsonEncode(profile.toJson()),
-        'activity_insight_v1': raw,
-      });
-      final container = ProviderContainer(
+  test(
+    'insight persists per account and never changes edited schedule, approval or progress',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      ProviderContainer account(String id) => ProviderContainer(
         overrides: [
-          preferencesProvider.overrideWithValue(
-            await SharedPreferences.getInstance(),
-          ),
+          preferencesProvider.overrideWithValue(prefs),
+          accountIdProvider.overrideWithValue(id),
         ],
       );
-      expect(container.read(appStateProvider).activityInsight, isNull);
-      expect(container.read(appStateProvider).schedule.activities, isNotEmpty);
-      container.dispose();
-    }
-  });
+      final alice = account('alice');
+      addTearDown(alice.dispose);
+      final controller = alice.read(appStateProvider.notifier);
+      await controller.setProfile(testProfile());
+      final activityId = alice
+          .read(appStateProvider)
+          .schedule
+          .activities
+          .first
+          .id;
+      await controller.replaceScheduleActivity(activityId, 'relaxation');
+      await controller.approveSchedule();
+      await controller.toggleExercise(
+        alice.read(appStateProvider).schedule.activities.first.id,
+      );
+      final before = alice.read(appStateProvider);
+      final profile = await controller.saveActivityInputs({
+        ...completeInputs(),
+        'Exercise_Frequency_Weekly': '2',
+      });
+      for (final level in ['low', 'moderate', 'high']) {
+        expect(
+          await controller.setActivityInsight(
+            ActivityInsight(level: level, generatedAt: DateTime(2026, 10, 20)),
+            profile,
+          ),
+          isTrue,
+        );
+        expect(
+          alice.read(appStateProvider).schedule.toJson(),
+          before.schedule.toJson(),
+        );
+        expect(
+          alice.read(appStateProvider).scheduleApproved,
+          before.scheduleApproved,
+        );
+        expect(
+          alice.read(appStateProvider).progressHistory,
+          before.progressHistory,
+        );
+        expect(alice.read(appStateProvider).assessment, before.assessment);
+      }
+      final bob = account('bob');
+      addTearDown(bob.dispose);
+      expect(bob.read(appStateProvider).activityInsight, isNull);
+      expect(bob.read(appStateProvider).profile.activityInputs, isEmpty);
+      final restored = account('alice');
+      addTearDown(restored.dispose);
+      expect(restored.read(appStateProvider).activityInsight?.level, 'high');
+      expect(
+        restored
+            .read(appStateProvider)
+            .profile
+            .activityInputs['Exercise_Frequency_Weekly'],
+        '2',
+      );
+      expect(
+        restored.read(appStateProvider).schedule.toJson(),
+        before.schedule.toJson(),
+      );
+      expect(prefs.getString('activity_insight_v1'), isNull);
+      await controller.setProfile(profile.copyWith(gds: 11));
+      expect(
+        await controller.setActivityInsight(
+          ActivityInsight(level: 'high', generatedAt: DateTime.now()),
+          profile,
+        ),
+        isFalse,
+      );
+      expect(alice.read(appStateProvider).activityInsight, isNull);
+      expect(alice.read(appStateProvider).schedule.activities, isEmpty);
+    },
+  );
+
+  test(
+    'corrupt and mismatched stored insights do not prevent startup or alter rules',
+    () async {
+      final profile = testProfile();
+      for (final raw in [
+        'broken json',
+        jsonEncode({
+          'profileFingerprint': jsonEncode(profile.toJson()),
+          'level': 'unknown',
+        }),
+        jsonEncode({
+          'profileFingerprint': jsonEncode(profile.toJson()),
+          'level': 'high',
+          'generatedAt': 12,
+        }),
+        jsonEncode({
+          'profileFingerprint': 'old profile',
+          'level': 'high',
+          'generatedAt': '2026-10-20',
+        }),
+      ]) {
+        SharedPreferences.setMockInitialValues({
+          'profile_v1': jsonEncode(profile.toJson()),
+          'activity_insight_v1': raw,
+        });
+        final container = ProviderContainer(
+          overrides: [
+            preferencesProvider.overrideWithValue(
+              await SharedPreferences.getInstance(),
+            ),
+          ],
+        );
+        expect(container.read(appStateProvider).activityInsight, isNull);
+        expect(
+          container.read(appStateProvider).schedule.activities,
+          isNotEmpty,
+        );
+        container.dispose();
+      }
+    },
+  );
 
   Future<ProviderContainer> show(
     WidgetTester tester,
@@ -299,7 +333,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         activityInsightServiceProvider.overrideWithValue(
-          ActivityInsightService(client),
+          ActivityInsightService(client, endpoint: testMlEndpoint),
         ),
       ],
     );
@@ -315,8 +349,9 @@ void main() {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
           home: const ActivityInsightScreen(),
@@ -474,21 +509,84 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Skip: butuh app shell + router penuh (NeuroMoveApp, appRouter) dan
-  // MedicalReferralScreen — belum ada di repo tim, menunggu integrasi fitur
-  // assessment dan auth/profile.
   testWidgets(
     'route blocks hard-gate referral before displaying ML inputs or issuing requests',
-    skip: true,
-    (tester) async {},
+    (tester) async {
+      var requests = 0;
+      final container = ProviderContainer(
+        overrides: [
+          activityInsightServiceProvider.overrideWithValue(
+            ActivityInsightService(
+              MockClient((_) async {
+                requests++;
+                return http.Response('{}', 500);
+              }),
+              endpoint: testMlEndpoint,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(appStateProvider.notifier)
+          .setProfile(testProfile().copyWith(gds: 11));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const NeuroMoveApp(),
+        ),
+      );
+      appRouter.go('/activity-insight');
+      await tester.pumpAndSettle();
+      expect(find.byType(MedicalReferralScreen), findsOneWidget);
+      expect(find.byType(ActivityInsightScreen), findsNothing);
+      expect(requests, 0);
+      await tester.pumpWidget(const SizedBox());
+      appRouter.go('/');
+    },
   );
 
-  // Skip: butuh app shell + router penuh (NeuroMoveApp, appRouter) — belum
-  // ada di repo tim, menunggu integrasi fitur profile/auth.
   testWidgets(
     'opening ML from an unchanged profile preserves the approved custom schedule',
-    skip: true,
-    (tester) async {},
+    (tester) async {
+      var requests = 0;
+      final container = ProviderContainer(
+        overrides: [
+          activityInsightServiceProvider.overrideWithValue(
+            ActivityInsightService(
+              MockClient((_) async {
+                requests++;
+                return http.Response('{}', 500);
+              }),
+              endpoint: testMlEndpoint,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appStateProvider.notifier);
+      await controller.setProfile(testProfile());
+      await controller.replaceScheduleActivity(
+        container.read(appStateProvider).schedule.activities.first.id,
+        'relaxation',
+      );
+      await controller.approveSchedule();
+      final schedule = container.read(appStateProvider).schedule;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const NeuroMoveApp(),
+        ),
+      );
+      appRouter.go('/activity-insight');
+      await tester.pumpAndSettle();
+      expect(find.byType(ActivityInsightScreen), findsOneWidget);
+      expect(container.read(appStateProvider).schedule, same(schedule));
+      expect(container.read(appStateProvider).scheduleApproved, isTrue);
+      expect(requests, 0);
+      await tester.pumpWidget(const SizedBox());
+      appRouter.go('/');
+    },
   );
 
   testWidgets(

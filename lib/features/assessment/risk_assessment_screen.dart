@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../app/theme/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../shared/models/models.dart';
 import '../../shared/state/app_state.dart';
 import '../../shared/widgets/widgets.dart';
+import '../profile/activity_insight_card.dart';
 
 class RiskAssessmentScreen extends ConsumerWidget {
   const RiskAssessmentScreen({super.key});
@@ -47,6 +47,10 @@ class RiskAssessmentScreen extends ConsumerWidget {
                   child: const Text('Lengkapi profil'),
                 ),
               ] else ...[
+                if (state.activityInsight != null) ...[
+                  ActivityInsightCard(insight: state.activityInsight!),
+                  const SizedBox(height: 20),
+                ],
                 Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
@@ -188,6 +192,18 @@ class RiskAssessmentScreen extends ConsumerWidget {
                           assessment.requiresReferral
                               ? 'Lihat langkah rujukan'
                               : 'Lihat jadwal latihan 7 hari',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () => context.go('/home'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.all(16),
+                        ),
+                        child: const Text(
+                          'Lanjut ke Beranda',
                           textAlign: TextAlign.center,
                         ),
                       ),

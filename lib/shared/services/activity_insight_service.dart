@@ -1,8 +1,7 @@
 import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-
+import '../../core/config/ml_config.dart';
 import '../models/models.dart';
 import 'assessment_engine.dart';
 
@@ -49,20 +48,38 @@ String? validateActivityInput(String key, String? text) {
       : null;
 }
 
+String? validatePositiveNumber(String? text, String emptyOrInvalidMessage) {
+  final input = (text ?? '').trim().replaceAll(',', '.');
+  final value = double.tryParse(input);
+  return value == null || !value.isFinite || value <= 0
+      ? emptyOrInvalidMessage
+      : null;
+}
+
 class ActivityInsightService {
-  ActivityInsightService(this.client);
+  ActivityInsightService(this.client, {Uri? endpoint})
+    : _endpoint = endpoint ?? MlConfig.environment.endpointOrNull;
+
   final http.Client client;
-  static final endpoint = Uri.parse(
-    'https://neuromove-api.onrender.com/predict',
-  );
+  final Uri? _endpoint;
+
+  static Uri? get endpoint => MlConfig.environment.endpointOrNull;
 
   static Map<String, Object> featuresFor(ElderlyProfile profile) {
-    final age = profile.ageOn(DateTime.now());
+    final rawAge =
+        profile.activityInputs['Age']?.trim().replaceAll(',', '.') ?? '';
+    final num? age;
+    if (rawAge.isNotEmpty) {
+      final parsed = int.tryParse(rawAge) ?? double.tryParse(rawAge);
+      age = parsed != null && parsed.isFinite && parsed >= 0 ? parsed : null;
+    } else {
+      final computed = profile.ageOn(DateTime.now());
+      age = computed != null && computed >= 0 ? computed : null;
+    }
     final height = double.tryParse(profile.height.replaceAll(',', '.'));
     final weight = double.tryParse(profile.weight.replaceAll(',', '.'));
     final bmi = profile.bmi;
     if (age == null ||
-        age < 0 ||
         !const ['L', 'P'].contains(profile.gender) ||
         height == null ||
         !height.isFinite ||
@@ -73,7 +90,7 @@ class ActivityInsightService {
         bmi == null ||
         !bmi.isFinite) {
       throw const FormatException(
-        'Lengkapi tanggal lahir, jenis kelamin, berat dan tinggi di profil.',
+        'Lengkapi usia, jenis kelamin, berat dan tinggi di profil.',
       );
     }
     final features = <String, Object>{
@@ -103,10 +120,20 @@ class ActivityInsightService {
         'Lengkapi asesmen dan ikuti jalur rujukan terlebih dahulu.',
       );
     }
+    final targetEndpoint = _endpoint;
+    if (targetEndpoint == null) {
+      throw const FormatException(
+        'Layanan ML belum dikonfigurasi pada environment.',
+      );
+    }
+    final apiKey = MlConfig.environment.apiKey.trim();
     final response = await client
         .post(
-          endpoint,
-          headers: {'Content-Type': 'application/json'},
+          targetEndpoint,
+          headers: {
+            'Content-Type': 'application/json',
+            if (apiKey.isNotEmpty) 'Authorization': 'Bearer $apiKey',
+          },
           body: jsonEncode({'features': featuresFor(profile)}),
         )
         .timeout(const Duration(seconds: 90));

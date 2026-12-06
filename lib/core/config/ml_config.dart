@@ -6,8 +6,6 @@ class MlConfig {
     this.aiApiKey = '',
   });
 
-  static const defaultEndpoint = 'https://neuromove-api.onrender.com/predict';
-
   static const environment = MlConfig(
     apiUrl: String.fromEnvironment('ML_API_URL'),
     apiKey: String.fromEnvironment('ML_API_KEY'),
@@ -17,6 +15,25 @@ class MlConfig {
 
   final String apiUrl, apiKey, aiApiUrl, aiApiKey;
 
-  Uri get endpoint =>
-      Uri.parse(apiUrl.trim().isEmpty ? defaultEndpoint : apiUrl.trim());
+  bool get hasEndpoint => apiUrl.trim().isNotEmpty;
+
+  Uri? get endpointOrNull {
+    final raw = apiUrl.trim();
+    if (raw.isEmpty) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return null;
+    }
+    return uri;
+  }
+
+  Uri get endpoint {
+    final uri = endpointOrNull;
+    if (uri == null) {
+      throw const FormatException(
+        'ML_API_URL belum diatur di environment (.env).',
+      );
+    }
+    return uri;
+  }
 }

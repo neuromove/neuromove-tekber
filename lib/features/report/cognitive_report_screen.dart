@@ -17,21 +17,41 @@ class CognitiveReportScreen extends ConsumerStatefulWidget {
 }
 
 class _CognitiveReportScreenState extends ConsumerState<CognitiveReportScreen> {
-  String? selectedMonth;
+  int? selectedYear;
+  int? selectedMonth;
   bool exporting = false;
+
+  ({int year, int month, List<int> years, List<int> months}) _resolvePeriod(
+    List<ProgressSnapshot> history,
+  ) {
+    final years = {for (final item in history) item.recordedAt.year}.toList()
+      ..sort();
+    final year = years.contains(selectedYear) ? selectedYear! : years.last;
+    final months = {
+      for (final item in history)
+        if (item.recordedAt.year == year) item.recordedAt.month,
+    }.toList()..sort();
+    final month = months.contains(selectedMonth) ? selectedMonth! : months.last;
+    return (year: year, month: month, years: years, months: months);
+  }
+
   Future<void> export() async {
     setState(() => exporting = true);
     String path;
     try {
       final state = ref.read(appStateProvider);
-      final month =
-          selectedMonth ??
-          (state.progressHistory.isEmpty
-              ? ''
-              : _monthKey(state.progressHistory.last.recordedAt));
-      final history = state.progressHistory
-          .where((item) => _monthKey(item.recordedAt) == month)
-          .toList();
+      final history = state.progressHistory.isEmpty
+          ? const <ProgressSnapshot>[]
+          : () {
+              final period = _resolvePeriod(state.progressHistory);
+              return state.progressHistory
+                  .where(
+                    (item) =>
+                        item.recordedAt.year == period.year &&
+                        item.recordedAt.month == period.month,
+                  )
+                  .toList();
+            }();
       path = await FileReportExportService().export(
         'laporan-kognitif',
         profile: state.profile,
@@ -49,8 +69,9 @@ class _CognitiveReportScreenState extends ConsumerState<CognitiveReportScreen> {
     }
     if (!mounted) return;
     setState(() => exporting = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('PDF tersimpan di: $path')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('PDF tersimpan di: $path')));
   }
 
   @override
@@ -79,12 +100,15 @@ class _CognitiveReportScreenState extends ConsumerState<CognitiveReportScreen> {
         ),
       );
     }
-    final months = {
-      for (final item in history) _monthKey(item.recordedAt),
-    }.toList()..sort();
-    final month = months.contains(selectedMonth) ? selectedMonth! : months.last;
+    final period = _resolvePeriod(history);
     final snapshots =
-        history.where((item) => _monthKey(item.recordedAt) == month).toList()
+        history
+            .where(
+              (item) =>
+                  item.recordedAt.year == period.year &&
+                  item.recordedAt.month == period.month,
+            )
+            .toList()
           ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
     final visibleSnapshots = snapshots.length <= 4
         ? snapshots
@@ -116,35 +140,41 @@ class _CognitiveReportScreenState extends ConsumerState<CognitiveReportScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: month,
-                          isExpanded: true,
-                          items: [
-                            for (final item in months)
-                              DropdownMenuItem(
-                                value: item,
-                                child: Text(_monthLabel(item)),
-                              ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => selectedMonth = value),
-                          style: const TextStyle(
-                            fontFamily: 'Poppins',
-                            color: AppColors.primary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: _PeriodDropdown<int>(
+                          key: const ValueKey('report-year-dropdown'),
+                          value: period.year,
+                          items: period.years,
+                          labelBuilder: (y) => '$y',
+                          onChanged: (value) => setState(() {
+                            selectedYear = value;
+                            final monthsForYear = {
+                              for (final item in history)
+                                if (item.recordedAt.year == value)
+                                  item.recordedAt.month,
+                            };
+                            if (!monthsForYear.contains(selectedMonth)) {
+                              selectedMonth = null;
+                            }
+                          }),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: _PeriodDropdown<int>(
+                          key: const ValueKey('report-month-dropdown'),
+                          value: period.month,
+                          items: period.months,
+                          labelBuilder: _monthName,
+                          onChanged: (value) =>
+                              setState(() => selectedMonth = value),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -382,10 +412,55 @@ class _LegendDot extends StatelessWidget {
   );
 }
 
-String _monthKey(DateTime date) =>
-    '${date.year}-${date.month.toString().padLeft(2, '0')}';
+class _PeriodDropdown<T> extends StatelessWidget {
+  const _PeriodDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.labelBuilder,
+    required this.onChanged,
+  });
+  final T value;
+  final List<T> items;
+  final String Function(T) labelBuilder;
+  final ValueChanged<T?> onChanged;
 
-String _monthLabel(String key) {
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isExpanded: true,
+          items: [
+            for (final item in items)
+              DropdownMenuItem<T>(
+                value: item,
+                child: Text(
+                  labelBuilder(item),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: onChanged,
+          style: const TextStyle(
+            fontFamily: 'Poppins',
+            color: AppColors.primary,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+String _monthName(int month) {
   const names = [
     'Januari',
     'Februari',
@@ -400,9 +475,7 @@ String _monthLabel(String key) {
     'November',
     'Desember',
   ];
-  final parts = key.split('-');
-  final month = int.parse(parts[1]);
-  return '${names[month - 1]} ${parts[0]}';
+  return names[month - 1];
 }
 
 String _progressSummary(List<ProgressSnapshot> snapshots) {

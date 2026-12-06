@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../shared/state/app_state.dart';
 
 import '../../app/theme/app_colors.dart';
@@ -40,8 +39,9 @@ class _MedicalReferralScreenState extends ConsumerState<MedicalReferralScreen> {
     }
     if (!mounted) return;
     setState(() => exporting = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('PDF tersimpan di: $path')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('PDF tersimpan di: $path')));
   }
 
   @override
@@ -176,15 +176,18 @@ class _MedicalReferralScreenState extends ConsumerState<MedicalReferralScreen> {
                       SizedBox(height: 16),
                       _Step(
                         number: 1,
-                        text: 'Tunjukkan hasil asesmen ini kepada tenaga kesehatan.',
+                        text:
+                            'Tunjukkan hasil asesmen ini kepada tenaga kesehatan.',
                       ),
                       _Step(
                         number: 2,
-                        text: 'Jadwal otomatis tetap ditahan sampai ada evaluasi dan izin dari tenaga kesehatan.',
+                        text:
+                            'Jadwal otomatis tetap ditahan sampai ada evaluasi dan izin dari tenaga kesehatan.',
                       ),
                       _Step(
                         number: 3,
-                        text: 'Perbarui profil dan hasil asesmen setelah evaluasi.',
+                        text:
+                            'Perbarui profil dan hasil asesmen setelah evaluasi.',
                       ),
                     ],
                   ),
@@ -223,6 +226,14 @@ class _MedicalReferralScreenState extends ConsumerState<MedicalReferralScreen> {
                     style: TextStyle(fontSize: 12, height: 1.5),
                   ),
                 ],
+                const SizedBox(height: 12),
+                FilledButton.tonal(
+                  onPressed: () => context.go('/home'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.all(16),
+                  ),
+                  child: const Text('Lanjut ke Beranda'),
+                ),
                 const SizedBox(height: 12),
                 OutlinedButton(
                   onPressed: () => context.go('/profile'),
