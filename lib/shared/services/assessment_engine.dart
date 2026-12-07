@@ -113,10 +113,15 @@ class AssessmentEngine {
     DateTime? referenceDate,
   }) {
     final date = referenceDate ?? DateTime.now();
+    final optionalClinical = profile.hasCompleteMlInputs;
     final factors = <ScoreFactor>[
-      _mmse(profile.mmse),
-      _gds(profile.gds),
-      _pressure(profile.systolic, profile.diastolic),
+      _mmse(profile.mmse, optionalWhenNull: optionalClinical),
+      _gds(profile.gds, optionalWhenNull: optionalClinical),
+      _pressure(
+        profile.systolic,
+        profile.diastolic,
+        optionalWhenNull: optionalClinical,
+      ),
       _bmi(profile.bmi),
       _age(profile.ageOn(date)),
     ];
@@ -219,9 +224,9 @@ class AssessmentEngine {
   // menghasilkan rekomendasi latihan sebelum ada izin tenaga kesehatan.
   static const _referralTemplate = <List<String>>[[], [], [], [], [], [], []];
 
-  static ScoreFactor _mmse(int? value) {
+  static ScoreFactor _mmse(int? value, {bool optionalWhenNull = false}) {
     final points = value == null
-        ? 3
+        ? (optionalWhenNull ? 0 : 3)
         : value >= 24
         ? 0
         : value >= 18
@@ -235,9 +240,9 @@ class AssessmentEngine {
     );
   }
 
-  static ScoreFactor _gds(int? value) {
+  static ScoreFactor _gds(int? value, {bool optionalWhenNull = false}) {
     final points = value == null
-        ? 3
+        ? (optionalWhenNull ? 0 : 3)
         : value <= 4
         ? 0
         : value <= 8
@@ -251,11 +256,15 @@ class AssessmentEngine {
     );
   }
 
-  static ScoreFactor _pressure(String systolic, String diastolic) {
+  static ScoreFactor _pressure(
+    String systolic,
+    String diastolic, {
+    bool optionalWhenNull = false,
+  }) {
     final sys = int.tryParse(systolic);
     final dia = int.tryParse(diastolic);
     final points = sys == null || dia == null
-        ? 3
+        ? (optionalWhenNull ? 0 : 3)
         : sys >= 160 || dia >= 100
         ? 6
         : sys >= 140 || dia >= 90

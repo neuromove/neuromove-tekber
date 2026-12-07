@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../core/constants/app_assets.dart';
@@ -110,8 +109,6 @@ class _AuthLayoutState extends State<AuthLayout> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const _AuthBrand(),
-                          SizedBox(height: showArt ? 16 : 32),
                           if (showArt) ...[
                             const _WelcomeArt(),
                             const SizedBox(height: 20),
@@ -154,42 +151,6 @@ class _AuthLayoutState extends State<AuthLayout> {
       ),
     );
   }
-}
-
-class _AuthBrand extends StatelessWidget {
-  const _AuthBrand();
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'NeuroMove',
-    image: true,
-    child: ExcludeSemantics(
-      child: Row(
-        children: [
-          SvgPicture.asset(
-            'assets/brand/neuromove_mark.svg',
-            width: 44,
-            height: 44,
-          ),
-          const SizedBox(width: 12),
-          const Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'NeuroMove',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -.8,
-                  color: AppColors.primary,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _WelcomeArt extends StatelessWidget {

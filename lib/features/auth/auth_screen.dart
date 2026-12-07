@@ -73,19 +73,26 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } on AuthException catch (e) {
       if (!mounted) return;
+      final isRateLimit =
+          e.code == 'over_email_send_rate_limit' ||
+          e.code == 'over_request_rate_limit' ||
+          e.statusCode == '429' ||
+          e.message.toLowerCase().contains('rate limit');
       setState(
-        () => error = switch (e.code) {
-          'email_not_confirmed' =>
-            'Email belum dikonfirmasi. Periksa kotak masuk dan folder spam.',
-          'over_email_send_rate_limit' || 'over_request_rate_limit' =>
-            'Terlalu banyak percobaan. Tunggu sebelum mencoba kembali.',
-          'user_already_exists' => 'Pendaftaran belum dapat diproses. Coba masuk atau periksa email konfirmasi.',
-          'email_address_not_authorized' => 'Email belum dapat dikirim dengan konfigurasi aplikasi saat ini. Hubungi pengelola aplikasi.',
-          _ =>
-            recovery
-                ? 'Permintaan pemulihan belum berhasil. Periksa email dan koneksi, lalu coba lagi.'
-                : 'Permintaan akun gagal. Periksa email, kata sandi, dan koneksi, lalu coba lagi.',
-        },
+        () => error = isRateLimit
+            ? 'Terlalu banyak percobaan email. Tunggu sebentar atau matikan Confirm Email di Supabase.'
+            : switch (e.code) {
+                'email_not_confirmed' =>
+                  'Email belum dikonfirmasi. Periksa kotak masuk dan folder spam.',
+                'user_already_exists' =>
+                  'Pendaftaran belum dapat diproses. Coba masuk atau periksa email konfirmasi.',
+                'email_address_not_authorized' =>
+                  'Email belum dapat dikirim dengan konfigurasi aplikasi saat ini. Hubungi pengelola aplikasi.',
+                _ =>
+                  recovery
+                      ? 'Permintaan pemulihan belum berhasil. Periksa email dan koneksi, lalu coba lagi.'
+                      : 'Permintaan akun gagal. Periksa email, kata sandi, dan koneksi, lalu coba lagi.',
+              },
       );
     } catch (_) {
       if (mounted) {

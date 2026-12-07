@@ -62,17 +62,76 @@ class ElderlyProfile {
 
   int? ageOn(DateTime date) {
     final birth = birthDate;
-    if (birth == null) return null;
-    var age = date.year - birth.year;
-    if (date.month < birth.month ||
-        (date.month == birth.month && date.day < birth.day)) {
-      age--;
+    if (birth != null) {
+      var age = date.year - birth.year;
+      if (date.month < birth.month ||
+          (date.month == birth.month && date.day < birth.day)) {
+        age--;
+      }
+      return age;
     }
-    return age;
+    final rawAge = activityInputs['Age']?.trim().replaceAll(',', '.');
+    if (rawAge == null || rawAge.isEmpty) return null;
+    final parsed = double.tryParse(rawAge);
+    if (parsed == null || !parsed.isFinite || parsed < 0) return null;
+    return parsed.round();
   }
 
-  bool get canAssess =>
-      name.trim().isNotEmpty &&
+  static const _mlBinaryKeys = <String>{
+    'Muscle_Weakness',
+    'Muscle_Atrophy',
+    'Balance_Problems',
+    'Gait_Instability',
+    'Fatigue',
+    'Hypertension',
+    'Diabetes',
+    'Heart_Disease',
+  };
+
+  static const _mlRequiredInputKeys = <String>[
+    'Exercise_Frequency_Weekly',
+    'Muscle_Weakness',
+    'Muscle_Atrophy',
+    'Walking_Speed_ms',
+    'Balance_Problems',
+    'Gait_Instability',
+    'ADL_Score',
+    'IADL_Score',
+    'Muscle_Tone',
+    'Coordination',
+    'Fatigue',
+    'Hypertension',
+    'Diabetes',
+    'Heart_Disease',
+  ];
+
+  bool get hasCompleteMlInputs {
+    final age = ageOn(DateTime.now());
+    final currentBmi = bmi;
+    if (age == null ||
+        age < 0 ||
+        !const ['L', 'P'].contains(gender) ||
+        currentBmi == null ||
+        !currentBmi.isFinite ||
+        currentBmi <= 0) {
+      return false;
+    }
+    for (final key in _mlRequiredInputKeys) {
+      final raw = activityInputs[key]?.trim().replaceAll(',', '.') ?? '';
+      if (_mlBinaryKeys.contains(key)) {
+        if (raw != '0' && raw != '1') return false;
+      } else if (key == 'Walking_Speed_ms') {
+        final value = double.tryParse(raw);
+        if (value == null || !value.isFinite || value < 0) return false;
+      } else {
+        final value = int.tryParse(raw);
+        if (value == null || value < 0) return false;
+      }
+    }
+    return true;
+  }
+
+  bool get hasCompleteClinicalInputs =>
       mmse != null &&
       mmse! >= 0 &&
       mmse! <= 30 &&
@@ -81,6 +140,10 @@ class ElderlyProfile {
       gds! <= 15 &&
       (int.tryParse(systolic) ?? 0) > 0 &&
       (int.tryParse(diastolic) ?? 0) > 0;
+
+  bool get canAssess =>
+      name.trim().isNotEmpty &&
+      (hasCompleteClinicalInputs || hasCompleteMlInputs);
 
   ElderlyProfile copyWith({
     String? name,

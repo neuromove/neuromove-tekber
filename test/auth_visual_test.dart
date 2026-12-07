@@ -56,7 +56,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('NeuroMove'), findsOneWidget);
     expect(
       find.text('Data kesehatan tersimpan di perangkat ini.'),
       findsOneWidget,
@@ -82,7 +81,6 @@ void main() {
     await tester.tap(find.text('Belum punya akun? Daftar'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('auth-name')), findsOneWidget);
-    expect(tester.getTopLeft(find.bySemanticsLabel('NeuroMove')).dy, 24);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/auth/register.png'),
@@ -93,7 +91,6 @@ void main() {
     await tester.ensureVisible(find.text('Lupa kata sandi?'));
     await tester.tap(find.text('Lupa kata sandi?'));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.bySemanticsLabel('NeuroMove')).dy, 24);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/auth/recovery_request.png'),
@@ -107,7 +104,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.bySemanticsLabel('NeuroMove')).dy, 24);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/auth/new_password.png'),
