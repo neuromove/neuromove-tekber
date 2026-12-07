@@ -378,4 +378,49 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'deleting saved profile removes stored profile, schedule, progress, and insight',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [preferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(appStateProvider.notifier)
+          .setProfile(const ElderlyProfile(name: 'Sari Hapus'));
+      expect(container.read(appStateProvider).hasSavedProfile, isTrue);
+      expect(prefs.getString('profile_v1'), isNotNull);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const NeuroMoveApp(),
+        ),
+      );
+      appRouter.go('/profile');
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Hapus Data Profil'));
+      await tester.tap(find.text('Hapus Data Profil'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus data profil?'), findsOneWidget);
+
+      await tester.tap(find.text('Hapus'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(appStateProvider).hasSavedProfile, isFalse);
+      expect(container.read(appStateProvider).progressHistory, isEmpty);
+      expect(prefs.getString('profile_v1'), isNull);
+      expect(prefs.getString('schedule_v1'), isNull);
+      expect(prefs.getString('progress_v1'), isNull);
+      expect(prefs.getString('activity_insight_v1'), isNull);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      appRouter.go('/');
+      await tester.pumpAndSettle();
+    },
+  );
 }
