@@ -7,6 +7,7 @@ import '../../core/constants/app_assets.dart';
 import '../../shared/services/progress_insights.dart';
 import '../../shared/state/app_state.dart';
 import '../../shared/widgets/widgets.dart';
+import 'caregiver_notes_section.dart';
 
 class CaregiverMonitorScreen extends ConsumerWidget {
   const CaregiverMonitorScreen({super.key});
@@ -199,6 +200,8 @@ class CaregiverMonitorScreen extends ConsumerWidget {
                 ],
               ),
             ],
+            const SizedBox(height: 20),
+            const CaregiverNotesSection(),
           ],
         ),
       ),

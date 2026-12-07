@@ -385,6 +385,29 @@ class AppStateController extends Notifier<AppState> {
     if (prefs != null) await prefs.setBool(_key('consent_v1'), true);
   }
 
+  Future<void> deleteProfileData() async {
+    final prefs = ref.read(preferencesProvider);
+    if (prefs != null) {
+      await prefs.remove(_key('profile_v1'));
+      await prefs.remove(_key('schedule_v1'));
+      await prefs.remove(_key('schedule_approved_v1'));
+      await prefs.remove(_key('progress_v1'));
+      await prefs.remove(_key('activity_insight_v1'));
+    }
+    const empty = ElderlyProfile.empty;
+    final assessment = AssessmentEngine.assess(empty);
+    state = AppState(
+      profile: empty,
+      assessment: assessment,
+      schedule: AssessmentEngine.scheduleFor(empty, assessment),
+      progressHistory: const [],
+      hasSavedProfile: false,
+      scheduleApproved: false,
+      consentAccepted: state.consentAccepted,
+      activityInsight: null,
+    );
+  }
+
   Future<void> _saveEditedSchedule(WeeklySchedule schedule) async {
     state = state.copyWith(schedule: schedule, scheduleApproved: false);
     final prefs = ref.read(preferencesProvider);

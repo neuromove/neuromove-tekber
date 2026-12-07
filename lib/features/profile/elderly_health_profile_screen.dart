@@ -302,6 +302,21 @@ class _ElderlyHealthProfileScreenState
                 ),
                 child: const Text('Simpan Sebagai Draf'),
               ),
+              if (ref.watch(appStateProvider).hasSavedProfile) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: saving ? null : _confirmDeleteProfile,
+                  icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                  label: const Text(
+                    'Hapus Data Profil',
+                    style: TextStyle(color: AppColors.danger),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.all(16),
+                    side: const BorderSide(color: AppColors.danger),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               const Text(
                 AppStrings.disclaimer,
@@ -327,6 +342,41 @@ class _ElderlyHealthProfileScreenState
     validator: validator,
     enabled: !saving,
   );
+
+  Future<void> _confirmDeleteProfile() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus data profil?'),
+        content: const Text(
+          'Semua data profil lansia, jadwal latihan, riwayat progres, dan hasil insight AI yang tersimpan akan dihapus dari perangkat.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await ref.read(appStateProvider.notifier).deleteProfileData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Data profil berhasil dihapus.')),
+      );
+      context.go('/home');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   Future<bool> _requestConsent() async {
     final accepted = await showDialog<bool>(
