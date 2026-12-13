@@ -70,6 +70,27 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     });
   }
 
+  Future<void> clearChat() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus percakapan?'),
+        content: const Text('Semua pesan di layar ini akan dihapus.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) setState(messages.clear);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider);
@@ -82,6 +103,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         title: const Text('NeuroMove AI'),
         backgroundColor: Colors.white,
         foregroundColor: AppColors.dark,
+        actions: [
+          if (messages.isNotEmpty)
+            IconButton(
+              tooltip: 'Hapus percakapan',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: loading ? null : clearChat,
+            ),
+        ],
       ),
       body: DecoratedBox(
         decoration: const BoxDecoration(

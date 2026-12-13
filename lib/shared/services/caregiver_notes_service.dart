@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -156,6 +157,42 @@ class CaregiverNotesController extends Notifier<CaregiverNotesState> {
       state = state.copyWith(
         busy: false,
         error: 'Catatan gagal disimpan ke database. Coba lagi.',
+      );
+      return false;
+    }
+  }
+
+  Future<bool> updateNote(String id, String rawText) async {
+    final text = rawText.trim();
+    if (text.isEmpty || text.length > 500 || state.busy) return false;
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      final client = _client;
+      if (client != null && _accountId != null) {
+        // .select().single() gagal bila tidak ada baris yang berubah.
+        await client
+            .from('caregiver_notes')
+            .update({'note': text})
+            .eq('id', id)
+            .select('id')
+            .single();
+      }
+      if (!ref.mounted) return false;
+      final updated = [
+        for (final item in state.notes)
+          item.id == id
+              ? CaregiverNote(id: id, note: text, createdAt: item.createdAt)
+              : item,
+      ];
+      await _saveLocal(updated);
+      if (!ref.mounted) return false;
+      state = state.copyWith(notes: updated, busy: false);
+      return true;
+    } catch (_) {
+      if (!ref.mounted) return false;
+      state = state.copyWith(
+        busy: false,
+        error: 'Catatan gagal diubah di database. Coba lagi.',
       );
       return false;
     }

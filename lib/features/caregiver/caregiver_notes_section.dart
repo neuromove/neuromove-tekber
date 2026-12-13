@@ -34,6 +34,43 @@ class _CaregiverNotesSectionState extends ConsumerState<CaregiverNotesSection> {
     }
   }
 
+  Future<void> _edit(CaregiverNote item) async {
+    var text = item.note;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ubah catatan'),
+        content: TextFormField(
+          key: const ValueKey('caregiver-note-edit'),
+          initialValue: item.note,
+          maxLength: 500,
+          maxLines: 3,
+          autofocus: true,
+          onChanged: (value) => text = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, text),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    final ok = await ref
+        .read(caregiverNotesProvider.notifier)
+        .updateNote(item.id, result);
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Catatan diubah.')));
+    }
+  }
+
   Future<void> _confirmDelete(CaregiverNote item) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -59,9 +96,8 @@ class _CaregiverNotesSectionState extends ConsumerState<CaregiverNotesSection> {
         .deleteNote(item.id);
     if (!mounted) return;
     if (ok) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Catatan dihapus.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Catatan dihapus.')));
     }
   }
 
@@ -166,6 +202,12 @@ class _CaregiverNotesSectionState extends ConsumerState<CaregiverNotesSection> {
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      key: ValueKey('edit-note-${item.id}'),
+                      tooltip: 'Ubah catatan',
+                      onPressed: notesState.busy ? null : () => _edit(item),
+                      icon: const Icon(Icons.edit_outlined),
                     ),
                     IconButton(
                       key: ValueKey('delete-note-${item.id}'),

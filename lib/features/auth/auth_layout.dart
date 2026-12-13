@@ -253,7 +253,7 @@ class _LocalDataNote extends StatelessWidget {
           const SizedBox(width: 12),
           const Expanded(
             child: Text(
-              'Data kesehatan tersimpan di perangkat ini.',
+              'Data kesehatan hanya bisa dibuka oleh akunmu.',
               style: TextStyle(fontSize: 13, height: 1.5),
             ),
           ),

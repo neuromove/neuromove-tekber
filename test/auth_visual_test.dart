@@ -57,7 +57,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('Data kesehatan tersimpan di perangkat ini.'),
+      find.text('Data kesehatan hanya bisa dibuka oleh akunmu.'),
       findsOneWidget,
     );
     await expectLater(

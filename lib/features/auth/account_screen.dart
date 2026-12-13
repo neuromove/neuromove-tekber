@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/state/cloud_account.dart';
@@ -35,17 +36,23 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             Text(
               client == null
                   ? 'Mode lokal tanpa autentikasi Supabase. Data kesehatan, jadwal, dan progres tersimpan pada perangkat ini.'
-                  : 'Autentikasi menggunakan Supabase. Data kesehatan, jadwal, dan progres masih lokal per akun pada perangkat ini. Tidak ada pengiriman ke caregiver lain atau sinkronisasi otomatis.',
+                  : 'Profil dan jadwal disimpan di perangkat dan di database Supabase milik akun ini, setelah persetujuan penggunaan data. Riwayat progres tetap di perangkat.',
             ),
             const SizedBox(height: 16),
             const Text(
-              'Insight ML bersifat opsional. Sebagian data kesehatan dikirim ke neuromove-api.onrender.com hanya setelah persetujuan terpisah. Ini bukan sinkronisasi cloud; gunakan data uji karena kebijakan retensi layanan belum diverifikasi.',
+              'Insight ML bersifat opsional. Sebagian data kesehatan dikirim ke neuromove-api.onrender.com hanya setelah persetujuan terpisah. Gunakan data uji karena kebijakan retensi layanan belum diverifikasi.',
             ),
             const SizedBox(height: 16),
             const Text(
               'Data mode lokal sebelumnya tetap tersimpan terpisah dan tidak diunggah ke akun secara otomatis.',
             ),
             const SizedBox(height: 24),
+            FilledButton.tonalIcon(
+              onPressed: () => context.push('/patient-profile'),
+              icon: const Icon(Icons.badge_outlined),
+              label: const Text('Profil Pasien'),
+            ),
+            const SizedBox(height: 12),
             if (error != null)
               Text(
                 error!,
@@ -65,7 +72,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         } catch (_) {
                           if (mounted) {
                             setState(
-                              () => error = 'Belum dapat keluar. Periksa koneksi dan coba lagi.',
+                              () => error =
+                                  'Belum dapat keluar. Periksa koneksi dan coba lagi.',
                             );
                           }
                         } finally {

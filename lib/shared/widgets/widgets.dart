@@ -1,5 +1,7 @@
 import 'package:file_picker/file_picker.dart';
+
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -170,27 +172,29 @@ class RobotAsset extends StatelessWidget {
   const RobotAsset({super.key});
 
   @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      for (final dy in [-1.0, 4.0])
-        Positioned.fill(
-          child: Transform.translate(
-            offset: Offset(0, dy),
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
-              child: const ColorFiltered(
-                colorFilter: ColorFilter.mode(
-                  Color(0x40000000),
-                  BlendMode.srcIn,
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (final dy in [-1.0, 4.0])
+          Positioned.fill(
+            child: Transform.translate(
+              offset: Offset(0, dy),
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+                child: const ColorFiltered(
+                  colorFilter: ColorFilter.mode(
+                    Color(0x40000000),
+                    BlendMode.srcIn,
+                  ),
+                  child: _RobotCrop(),
                 ),
-                child: _RobotCrop(),
               ),
             ),
           ),
-        ),
-      const Positioned.fill(child: _RobotCrop()),
-    ],
+        const Positioned.fill(child: _RobotCrop()),
+      ],
+    ),
   );
 }
 
