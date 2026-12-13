@@ -90,6 +90,29 @@ void main() {
     expect(container.read(appStateProvider).scheduleApproved, isFalse);
   });
 
+  testWidgets('can delete then add an activity from the screen', (
+    tester,
+  ) async {
+    final container = await pumpDraft(tester);
+    int count() => container.read(appStateProvider).schedule.activities.length;
+    final before = count();
+    await tester.tap(find.byTooltip('Edit Jalan Santai'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus aktivitas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(count(), before - 1);
+
+    await tester.ensureVisible(find.text('Tambah aktivitas'));
+    await tester.tap(find.text('Tambah aktivitas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jalan Santai').last);
+    await tester.pumpAndSettle();
+    expect(count(), before);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Susun ulang restores the original recommendation', (
     tester,
   ) async {

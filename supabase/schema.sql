@@ -335,7 +335,7 @@ create table if not exists public.caregiver_notes (
 alter table public.caregiver_notes enable row level security;
 alter table public.caregiver_notes force row level security;
 revoke all on table public.caregiver_notes from public, anon, authenticated;
-grant select, insert, delete on table public.caregiver_notes to authenticated;
+grant select, insert, update, delete on table public.caregiver_notes to authenticated;
 
 drop policy if exists "Users can manage own caregiver notes" on public.caregiver_notes;
 create policy "Users can manage own caregiver notes"

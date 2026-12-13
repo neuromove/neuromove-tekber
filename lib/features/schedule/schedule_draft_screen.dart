@@ -197,6 +197,19 @@ class _ScheduleDraftScreenState extends ConsumerState<ScheduleDraftScreen> {
                           child: const Text('Susun ulang'),
                         ),
                       ),
+                      if (activities.length < 3 &&
+                          !state.assessment.requiresReferral)
+                        Positioned(
+                          left: 32,
+                          top: noteTop + 198,
+                          width: 342,
+                          height: 40,
+                          child: TextButton.icon(
+                            onPressed: _addActivity,
+                            icon: const Icon(Icons.add),
+                            label: const Text('Tambah aktivitas'),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -232,6 +245,12 @@ class _ScheduleDraftScreenState extends ConsumerState<ScheduleDraftScreen> {
               ),
               onTap: () => Navigator.pop(context, _DraftAction.move),
             ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Hapus aktivitas'),
+              subtitle: const Text('Keluarkan dari jadwal hari ini'),
+              onTap: () => Navigator.pop(context, _DraftAction.delete),
+            ),
           ],
         ),
       ),
@@ -239,6 +258,66 @@ class _ScheduleDraftScreenState extends ConsumerState<ScheduleDraftScreen> {
     if (!mounted) return;
     if (action == _DraftAction.replace) await _replaceActivity(activity);
     if (action == _DraftAction.move) await _moveActivity(activity);
+    if (action == _DraftAction.delete) await _deleteActivity(activity);
+  }
+
+  Future<void> _addActivity() async {
+    final state = ref.read(appStateProvider);
+    final day = selectedDay;
+    final occupied = {
+      for (final item in state.schedule.activitiesForDay(day)) item.title,
+    };
+    final options = activityCatalog
+        .where(
+          (item) =>
+              (state.schedule.zone == RiskZone.safe || item.suitableForAlert) &&
+              !occupied.contains(item.title),
+        )
+        .toList();
+    final selected = await showModalBottomSheet<ActivityDefinition>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          children: [
+            for (final option in options)
+              ListTile(
+                title: Text(option.title),
+                trailing: const Icon(Icons.add),
+                onTap: () => Navigator.pop(context, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await ref
+        .read(appStateProvider.notifier)
+        .addScheduleActivity(day, selected.id);
+  }
+
+  Future<void> _deleteActivity(ExerciseActivity activity) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus aktivitas?'),
+        content: Text('${activity.title} dikeluarkan dari draf jadwal.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref
+        .read(appStateProvider.notifier)
+        .removeScheduleActivity(activity.id);
   }
 
   Future<void> _replaceActivity(ExerciseActivity activity) async {
@@ -364,7 +443,7 @@ class _ScheduleDraftScreenState extends ConsumerState<ScheduleDraftScreen> {
   );
 }
 
-enum _DraftAction { replace, move }
+enum _DraftAction { replace, move, delete }
 
 class _DraftStatusCard extends StatelessWidget {
   const _DraftStatusCard({required this.approved});

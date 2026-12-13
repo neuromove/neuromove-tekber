@@ -357,6 +357,55 @@ class AppStateController extends Notifier<AppState> {
     return true;
   }
 
+  Future<void> removeScheduleActivity(String activityId) async {
+    final activities = state.schedule.activities
+        .where((item) => item.id != activityId)
+        .toList();
+    if (activities.length == state.schedule.activities.length) return;
+    await _saveEditedSchedule(
+      WeeklySchedule(
+        activities,
+        zone: state.schedule.zone,
+        reason: state.schedule.reason,
+      ),
+    );
+  }
+
+  Future<bool> addScheduleActivity(int dayIndex, String definitionId) async {
+    if (state.assessment.requiresReferral || dayIndex < 0 || dayIndex > 6) {
+      return false;
+    }
+    final index = activityCatalog.indexWhere((item) => item.id == definitionId);
+    if (index < 0) return false;
+    final definition = activityCatalog[index];
+    final safe = state.schedule.zone == RiskZone.safe;
+    final today = state.schedule.activitiesForDay(dayIndex);
+    if (today.length >= 3 ||
+        today.any((item) => item.title == definition.title) ||
+        (state.schedule.zone == RiskZone.alert &&
+            !definition.suitableForAlert)) {
+      return false;
+    }
+    await _saveEditedSchedule(
+      WeeklySchedule(
+        [
+          ...state.schedule.activities,
+          ExerciseActivity(
+            id: '${state.schedule.zone.name}-$dayIndex-${definition.id}',
+            title: definition.title,
+            duration: safe ? definition.safeDuration : definition.alertDuration,
+            imageAsset: definition.imageAsset,
+            dayIndex: dayIndex,
+            reason: 'Ditambahkan oleh pendamping.',
+          ),
+        ],
+        zone: state.schedule.zone,
+        reason: state.schedule.reason,
+      ),
+    );
+    return true;
+  }
+
   Future<void> resetScheduleDraft() async {
     if (state.assessment.requiresReferral) return;
     final completedIds = {
