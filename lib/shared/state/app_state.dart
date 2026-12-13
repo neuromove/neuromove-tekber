@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import 'cloud_account.dart';
 import '../services/assessment_engine.dart';
+import '../services/health_sync_service.dart';
 import '../services/progress_insights.dart';
 
 class AppState {
@@ -18,7 +20,9 @@ class AppState {
     this.scheduleApproved = false,
     this.consentAccepted = false,
     this.activityInsight,
+    this.syncError,
   });
+  final String? syncError;
   final ElderlyProfile profile;
   final HealthAssessment assessment;
   final WeeklySchedule schedule;
@@ -37,7 +41,10 @@ class AppState {
     bool? consentAccepted,
     ActivityInsight? activityInsight,
     bool clearActivityInsight = false,
+    String? syncError,
+    bool clearSyncError = false,
   }) => AppState(
+    syncError: clearSyncError ? null : syncError ?? this.syncError,
     profile: profile ?? this.profile,
     assessment: assessment ?? this.assessment,
     schedule: schedule ?? this.schedule,
@@ -54,10 +61,68 @@ class AppState {
 class AppStateController extends Notifier<AppState> {
   String _key(String key) =>
       accountStorageKey(key, ref.read(accountIdProvider));
+  Future<void> _cloudQueue = Future.value();
+
+  /// Antrean supaya urutan tulis ke database sama dengan urutan aksi pengguna.
+  void _cloud(Future<void> Function(HealthCloudStore store) action) {
+    final store = ref.read(healthCloudStoreProvider);
+    if (store == null) return;
+    _cloudQueue = _cloudQueue.then((_) async {
+      try {
+        await action(store);
+        if (ref.mounted) state = state.copyWith(clearSyncError: true);
+      } catch (_) {
+        if (ref.mounted) {
+          state = state.copyWith(
+            syncError:
+                'Belum tersinkron ke database. Data tetap ada di perangkat.',
+          );
+        }
+      }
+    });
+  }
+
+  void _sync() {
+    if (!state.consentAccepted || !state.hasSavedProfile) return;
+    final profile = state.profile;
+    final schedule = state.schedule;
+    final approved = state.scheduleApproved;
+    _cloud((store) => store.save(profile, schedule, approved: approved));
+  }
+
+  /// Perangkat tanpa data lokal mengambil profil dan jadwal milik akun.
+  Future<void> _restore(SharedPreferences prefs) async {
+    final store = ref.read(healthCloudStoreProvider);
+    if (store == null) return;
+    final profileKey = _key('profile_v1');
+    final scheduleKey = _key('schedule_v1');
+    final approvedKey = _key('schedule_approved_v1');
+    final consentKey = _key('consent_v2');
+    try {
+      final data = await store.load();
+      if (data == null || !ref.mounted || prefs.containsKey(profileKey)) return;
+      await prefs.setString(profileKey, jsonEncode(data.profile.toJson()));
+      if (data.schedule case final schedule?) {
+        await prefs.setString(scheduleKey, jsonEncode(schedule.toJson()));
+      }
+      await prefs.setBool(approvedKey, data.approved);
+      await prefs.setBool(consentKey, true);
+      if (ref.mounted) ref.invalidateSelf();
+    } catch (_) {
+      if (ref.mounted) {
+        state = state.copyWith(syncError: 'Data akun belum bisa dimuat.');
+      }
+    }
+  }
+
   @override
   AppState build() {
     ref.watch(accountIdProvider);
+    ref.watch(healthCloudStoreProvider);
     final prefs = ref.watch(preferencesProvider);
+    if (prefs != null && !prefs.containsKey(_key('profile_v1'))) {
+      Future.microtask(() => _restore(prefs));
+    }
     ElderlyProfile? saved;
     try {
       final raw = prefs?.getString(_key('profile_v1'));
@@ -142,7 +207,7 @@ class AppStateController extends Notifier<AppState> {
           !assessment.requiresReferral &&
           (prefs?.getBool(_key('schedule_approved_v1')) ?? false),
       consentAccepted:
-          prefs == null || (prefs.getBool(_key('consent_v1')) ?? false),
+          prefs == null || (prefs.getBool(_key('consent_v2')) ?? false),
       activityInsight: insight,
     );
   }
@@ -194,6 +259,7 @@ class AppStateController extends Notifier<AppState> {
       await prefs.setBool(_key('schedule_approved_v1'), false);
     }
     await _persistHistory(history);
+    _sync();
   }
 
   Future<ElderlyProfile> saveActivityInputs(Map<String, String> inputs) async {
@@ -217,6 +283,7 @@ class AppStateController extends Notifier<AppState> {
     }
     state = state.copyWith(profile: updated, clearActivityInsight: true);
     if (prefs != null) await prefs.remove(insightKey);
+    _sync();
     return updated;
   }
 
@@ -271,6 +338,7 @@ class AppStateController extends Notifier<AppState> {
       await prefs.setString(_key('schedule_v1'), jsonEncode(schedule.toJson()));
     }
     await _persistHistory(history);
+    _sync();
   }
 
   Future<bool> replaceScheduleActivity(
@@ -426,12 +494,13 @@ class AppStateController extends Notifier<AppState> {
     state = state.copyWith(scheduleApproved: true);
     final prefs = ref.read(preferencesProvider);
     if (prefs != null) await prefs.setBool(_key('schedule_approved_v1'), true);
+    _sync();
   }
 
   Future<void> acceptConsent() async {
     state = state.copyWith(consentAccepted: true);
     final prefs = ref.read(preferencesProvider);
-    if (prefs != null) await prefs.setBool(_key('consent_v1'), true);
+    if (prefs != null) await prefs.setBool(_key('consent_v2'), true);
   }
 
   Future<void> deleteProfileData() async {
@@ -455,6 +524,7 @@ class AppStateController extends Notifier<AppState> {
       consentAccepted: state.consentAccepted,
       activityInsight: null,
     );
+    _cloud((store) => store.delete());
   }
 
   Future<void> _saveEditedSchedule(WeeklySchedule schedule) async {
@@ -464,6 +534,7 @@ class AppStateController extends Notifier<AppState> {
       await prefs.setString(_key('schedule_v1'), jsonEncode(schedule.toJson()));
       await prefs.setBool(_key('schedule_approved_v1'), false);
     }
+    _sync();
   }
 
   Future<void> _persistHistory(List<ProgressSnapshot> history) async {
@@ -519,7 +590,11 @@ final preferencesProvider = Provider<SharedPreferences?>(
 
 final appStateProvider = NotifierProvider<AppStateController, AppState>(
   AppStateController.new,
-  dependencies: [preferencesProvider, accountIdProvider],
+  dependencies: [
+    preferencesProvider,
+    accountIdProvider,
+    healthCloudStoreProvider,
+  ],
 );
 
 final progressAlertsProvider = Provider<List<ProgressAlert>>((ref) {

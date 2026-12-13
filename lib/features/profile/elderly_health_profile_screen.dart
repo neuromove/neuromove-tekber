@@ -349,7 +349,7 @@ class _ElderlyHealthProfileScreenState
       builder: (context) => AlertDialog(
         title: const Text('Hapus data profil?'),
         content: const Text(
-          'Semua data profil lansia, jadwal latihan, riwayat progres, dan hasil insight AI yang tersimpan akan dihapus dari perangkat.',
+          'Semua data profil lansia, jadwal latihan, riwayat progres, dan hasil insight AI akan dihapus dari perangkat. Profil dan jadwal di database akun juga dihapus.',
         ),
         actions: [
           TextButton(
@@ -413,7 +413,7 @@ class _ConsentDialogState extends State<_ConsentDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'NeuroMove menyimpan data profil secara lokal di perangkat dan mengirimkan fitur aktivitas ke model ML untuk memprediksi tingkat aktivitas serta menyusun jadwal latihan.',
+            'NeuroMove menyimpan data profil di perangkat dan, bila masuk dengan akun, di database Supabase. Aplikasi juga dapat mengirimkan fitur aktivitas ke model ML untuk memprediksi tingkat aktivitas serta menyusun jadwal latihan.',
             style: TextStyle(fontSize: 14, height: 1.4),
           ),
           const SizedBox(height: 12),

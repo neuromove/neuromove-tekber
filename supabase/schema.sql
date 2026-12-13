@@ -346,4 +346,11 @@ with check ((select auth.uid()) = user_id);
 create index if not exists idx_caregiver_notes_user_created
   on public.caregiver_notes (user_id, created_at desc);
 
+-- Migrasi 004: sinkronisasi profil. Profil belum lengkap boleh tersimpan.
+alter table public.elderly_profiles add column if not exists payload jsonb;
+alter table public.elderly_profiles alter column age drop not null;
+alter table public.elderly_profiles alter column sex drop not null;
+alter table public.elderly_profiles alter column height_cm drop not null;
+alter table public.elderly_profiles alter column weight_kg drop not null;
+
 commit;
